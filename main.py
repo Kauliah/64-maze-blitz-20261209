@@ -10,51 +10,62 @@ the answers to stdout.
 
 Tight BFS: flat grid padded with walls (so no bounds checks), visited
 cells marked by overwriting the grid with '#', level-by-level search with
-a plain list queue and a head index.  Python 3.13, standard library only.
+a plain list queue and a head index.  Optimisations over the naive form:
+
+- the goal is detected when a cell is popped from the queue, not once
+  per generated neighbour, which drops four integer comparisons per
+  visited cell for one comparison per popped cell;
+- `queue.append` is bound once to a local name;
+- three O(1) early exits per maze, decided from the four neighbours of
+  S and E before any search: E adjacent to S answers 1, S boxed in by
+  walls answers -1, E boxed in by walls answers -1.
+
+A bidirectional BFS was tried first in this revision session and measured
+slower on the practice test (two distance arrays plus a per-neighbour
+other-side check cost more than the halved search saves when several
+mazes are unreachable or force a single long corridor), so this file
+keeps the plain BFS with the optimisation pass above.
+Python 3.13, standard library only.
 """
 
 import os
 import sys
 
 WALL = 35  # ord('#')
+EXIT = 69  # ord('E')
 
 
 def bfs(grid, width, start, goal):
     """Shortest steps from start to goal on the padded flat grid, or -1."""
     grid[start] = WALL
     queue = [start]
+    append = queue.append
     head = 0
     dist = 0
     while head < len(queue):
-        dist += 1
         level_end = len(queue)
         while head < level_end:
             cur = queue[head]
             head += 1
+            if cur == goal:
+                return dist
             up = cur - width
             if grid[up] != WALL:
-                if up == goal:
-                    return dist
                 grid[up] = WALL
-                queue.append(up)
+                append(up)
             down = cur + width
             if grid[down] != WALL:
-                if down == goal:
-                    return dist
                 grid[down] = WALL
-                queue.append(down)
+                append(down)
             left = cur - 1
             if grid[left] != WALL:
-                if left == goal:
-                    return dist
                 grid[left] = WALL
-                queue.append(left)
+                append(left)
             right = cur + 1
             if grid[right] != WALL:
-                if right == goal:
-                    return dist
                 grid[right] = WALL
-                queue.append(right)
+                append(right)
+        dist += 1
     return -1
 
 
@@ -89,7 +100,22 @@ def solve(data):
             j = row.find(b"E")
             if j >= 0:
                 goal = base + j
-        append(str(bfs(grid, width, start, goal)))
+        if start < 0 or goal < 0:
+            append("-1")
+        elif (grid[start - width] == EXIT or grid[start + width] == EXIT
+                or grid[start - 1] == EXIT or grid[start + 1] == EXIT):
+            # E is one step from S.
+            append("1")
+        elif (grid[start - width] == WALL and grid[start + width] == WALL
+                and grid[start - 1] == WALL and grid[start + 1] == WALL):
+            # S is boxed in by walls.
+            append("-1")
+        elif (grid[goal - width] == WALL and grid[goal + width] == WALL
+                and grid[goal - 1] == WALL and grid[goal + 1] == WALL):
+            # E is boxed in by walls.
+            append("-1")
+        else:
+            append(str(bfs(grid, width, start, goal)))
     return "\n".join(out) + "\n"
 
 
